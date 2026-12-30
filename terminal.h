@@ -130,7 +130,7 @@ static int term_read(void) {
   vterm_input_write(vt,buf,(size_t)n);changed=1;
  }
  if(n==0||(n<0&&errno!=EAGAIN&&errno!=EWOULDBLOCK&&errno!=EINTR)) {
-  term_stop();wm_close();changed=1;
+  term_stop();wm_terminal_done();changed=1;
  }
  return changed;
 }

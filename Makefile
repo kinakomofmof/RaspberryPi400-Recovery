@@ -8,7 +8,7 @@ VTERM = vendor/libvterm
 VTERM_SRC = $(wildcard $(VTERM)/src/*.c)
 VTERM_HDR = $(wildcard $(VTERM)/include/*.h $(VTERM)/src/*.h $(VTERM)/src/*.inc $(VTERM)/src/encoding/*.inc)
 
-recovery-panel: panel.c windows.h typeface.h mono-typeface.h terminal.h ime.h jp-font.S jp-font.bin jp-font-map.h $(VTERM_SRC) $(VTERM_HDR)
+recovery-panel: panel.c windows.h typeface.h mono-typeface.h terminal.h ime.h tools.h tool-data.h tool-editor.h tool-backup.h tool-ui.h jp-font.S jp-font.bin jp-font-map.h $(VTERM_SRC) $(VTERM_HDR)
 	$(CC) $(CFLAGS) -I$(VTERM)/include -o $@ panel.c jp-font.S $(VTERM_SRC) $(LDFLAGS)
 
 verify: recovery-panel

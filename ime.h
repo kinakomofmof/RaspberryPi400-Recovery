@@ -2,6 +2,7 @@
 #ifndef RP_SKK_PATH
 #define RP_SKK_PATH "/usr/share/recovery-panel/SKK-JISYO.L.utf8"
 #endif
+static void (*ime_sink)(uint32_t);
 static int ime_on, ime_choice=-1, ime_count;
 static char ime_roman[128], ime_kana[512], ime_candidates[32][256];
 static const struct {const char *rom,*kana;} kana_table[]={
@@ -82,7 +83,10 @@ static const char *ime_display(void) {
 }
 static void ime_commit(void) {
  const char *p=ime_display();
- while(*p) vterm_keyboard_unichar(vt,utf8_next(&p),VTERM_MOD_NONE);
+ while(*p) {
+  uint32_t cp=utf8_next(&p);
+  if(ime_sink) ime_sink(cp); else vterm_keyboard_unichar(vt,cp,VTERM_MOD_NONE);
+ }
  ime_reset();
 }
 /* Returns 1 when the key was consumed. */

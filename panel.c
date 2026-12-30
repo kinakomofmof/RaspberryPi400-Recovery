@@ -44,7 +44,8 @@ static int page, focus, modal, selected, offset, filecount, copying, storage_off
 static int ui_ja;
 static char cwd[PATH_MAX]="/", clip[PATH_MAX], notice[160];
 static struct dirent **files;
-enum { HOME, FILES, STORAGE, SYSTEM, RECOVERY, POWER, TERMINAL };
+enum { HOME, FILES, STORAGE, SYSTEM, RECOVERY, POWER, TERMINAL,
+       MONITOR, LOGS, NETWORK, PARTITIONS, EDITOR, BACKUP, PAGE_COUNT };
 enum { NONE, REBOOT, OFF, DELETE_FILE };
 
 static void rect(int x,int y,int w,int h,uint32_t c) {
@@ -104,6 +105,14 @@ static const char *translate(const char *s) {
   {"Raspberry Pi 400  /  Recovery environment","Raspberry Pi 400  /  回復環境"},
   {"ARROWS / TAB  SELECT     ENTER  OPEN","矢印 / Tab  選択     Enter  開く"},
   {"ESC  BACK","Esc  戻る"},{"NO BLOCK FILESYSTEMS MOUNTED","マウント済みのブロック機器はありません"}
+  ,{"System monitor","システムモニター"},{"Log viewer","ログビューア"},
+  {"Network diagnostics","ネットワーク診断"},{"Partition manager","パーティション管理"},
+  {"Text editor","テキストエディタ"},{"File rescue","ファイル救出"},
+  {"More tools  >","その他のツール  >"},{"<  Previous","<  前へ"},
+  {"CPU and memory usage","CPU とメモリの使用状況"},{"Browse system logs","システムログを閲覧"},
+  {"Interfaces and connectivity","接続とインターフェース"},
+  {"Inspect block devices","ブロック機器を確認"},{"Edit UTF-8 text","UTF-8 テキストを編集"},
+  {"Copy files to safe storage","ファイルを別の場所へコピー"}
  };
  if(ui_ja) for(size_t i=0;i<sizeof words/sizeof words[0];i++)
   if(!strcmp(s,words[i].en)) return words[i].ja;
@@ -160,6 +169,7 @@ static void wm_close(void);
 static void wm_open(int id);
 static void wm_terminal_done(void);
 #include "terminal.h"
+#include "tools.h"
 static uint32_t channel(unsigned v,struct fb_bitfield b) {
  if(!b.length) return 0;
  return ((v*((1u<<b.length)-1)+127)/255)<<b.offset;
@@ -294,26 +304,28 @@ static void tile(int i,int x,int y,const char *title,const char *sub,int id) {
  int active=focus==i || (mx>=x&&mx<x+410&&my>=y&&my<y+78);
  rect(x,y,410,78,active?hover:panel);
  icon(x+18,y+24,id);
- label(x+65,y+16,title,3,white,18);
- label(x+65,y+47,sub,2,pale,48);
+ label(x+65,y+16,title,3,white,24);
+ label(x+65,y+47,sub,2,pale,40);
 }
+static const int home_pages[]={FILES,SYSTEM,RECOVERY,POWER};
+static const int recovery_pages[]={TERMINAL,LOGS,NETWORK,PARTITIONS,EDITOR,BACKUP};
 static void footer(const char *s) {
  rect(40,490,880,1,pale);
  label(40,507,s,2,pale,65);
 }
 static void draw_view(void) {
  rect(0,0,W,H,bg);
+ if(page>=MONITOR) {tool_draw(page);return;}
  const char *titles[]={"Choose an option","File browser","Storage information",
                        "System information","Recovery options","Power options","Terminal"};
  label(40,61,titles[page],5,white,29);
  if(page==HOME) {
   label(40,116,"Raspberry Pi 400  /  Recovery environment",2,pale,65);
-  tile(0,40,151,"Files","Browse and manage files",0);
-  tile(1,490,151,"Storage","Volumes and mount information",2);
-  tile(2,40,244,"System","Hardware and kernel information",1);
-  tile(3,490,244,"Recovery","Open recovery workspace",3);
-  tile(4,40,337,"Power","Restart or shut down",4);
-  tile(5,490,337,"Terminal","Open an ash window",3);
+  const char *names[]={"Files","System","Recovery","Power"};
+  const char *subs[]={"Browse and manage files","Hardware and kernel information",
+   "Open recovery workspace","Restart or shut down"};
+  const int icons[]={0,1,3,4};
+  for(int i=0;i<4;i++) tile(i,40+(i%2)*450,151+(i/2)*94,names[i],subs[i],icons[i]);
   footer(notice[0]?notice:"ARROWS / TAB  SELECT     ENTER  OPEN");
  } else if(page==FILES) {
   label(40,112,cwd,2,pale,70);
@@ -342,6 +354,8 @@ static void draw_view(void) {
     line[strcspn(line,"\n")]=0;label(40,y,line,2,white,60);y+=30;
    }
   } fclose(f);}
+  rect(40,410,360,60,focus==0?hover:panel);
+  label(58,427,"System monitor",3,white,24);
   footer("ESC  BACK");
  } else if(page==STORAGE) {
   struct dirent **blocks=NULL;
@@ -375,11 +389,12 @@ static void draw_view(void) {
   if(y==136) label(40,y,"NO BLOCK DEVICES FOUND",2,pale,50);
   footer("ARROWS  SCROLL     ESC  BACK");
  } else if(page==RECOVERY) {
-  label(40,150,"Open an ash terminal inside RecoveryPanel.",2,white,65);
-  label(40,184,"Closing the terminal returns to this screen.",2,pale,65);
-  rect(40,240,360,60,panel);label(58,257,"Open terminal",3,white,20);
-  if(notice[0]) label(40,325,notice,2,pale,65);
-  footer("ENTER  OPEN TERMINAL     ESC  BACK");
+  const char *names[]={"Terminal","Log viewer","Network diagnostics","Partition manager","Text editor","File rescue"};
+  const char *subs[]={"Open an ash window","Browse system logs","Interfaces and connectivity",
+   "Inspect block devices","Edit UTF-8 text","Copy files to safe storage"};
+  const int icons[]={3,3,1,2,3,0};
+  for(int i=0;i<6;i++) tile(i,40+(i%2)*450,151+(i/2)*94,names[i],subs[i],icons[i]);
+  footer(notice[0]?notice:"ARROWS / TAB  SELECT     ENTER  OPEN");
  } else if(page==TERMINAL) {
   term_render();
   footer("CTRL + SPACE  JAPANESE     CTRL + SHIFT + ESC  CLOSE");
@@ -458,19 +473,19 @@ static void file_action(int action) {
   else snprintf(notice,sizeof notice,"SELECT A REGULAR FILE");
  } else if(action==5) back();
 }
+static void open_target(int target) {
+ if(target==TERMINAL&&!wins[TERMINAL].open&&term_start()!=0) {
+  snprintf(notice,sizeof notice,"CANNOT START TERMINAL");return;
+ }
+ int fresh=!wins[target].open;
+ wm_open(target);notice[0]=0;
+ if(fresh&&target==STORAGE) storage_offset=0;
+ if(fresh&&target==FILES) {selected=0;load_files();}
+}
 static void activate(void) {
  if(modal) return;
  if(page==HOME) {
-  if(focus==5) {
-   if(wins[TERMINAL].open||term_start()==0) {wm_open(TERMINAL);notice[0]=0;}
-   else snprintf(notice,sizeof notice,"CANNOT START TERMINAL");
-   return;
-  }
-  const int pages[]={FILES,STORAGE,SYSTEM,RECOVERY,POWER};
-  int target=pages[focus],fresh=!wins[target].open;
-  wm_open(target);notice[0]=0;
-  if(fresh&&page==STORAGE) storage_offset=0;
-  if(fresh&&page==FILES) {selected=0;load_files();}
+  if(focus>=0&&focus<4) open_target(home_pages[focus]);
  } else if(page==FILES && selected<filecount) {
   char path[PATH_MAX];struct stat st;
   const char *name=files[selected]->d_name;
@@ -480,10 +495,8 @@ static void activate(void) {
    strcpy(cwd,path);selected=0;notice[0]=0;load_files();
   } else snprintf(notice,sizeof notice,"USE COPY MOVE OR DELETE");
  } else if(page==POWER) modal=focus==0?REBOOT:OFF;
- else if(page==RECOVERY) {
-  if(wins[TERMINAL].open||term_start()==0) {wm_open(TERMINAL);notice[0]=0;}
-  else snprintf(notice,sizeof notice,"CANNOT START TERMINAL");
- }
+ else if(page==RECOVERY&&focus>=0&&focus<6) open_target(recovery_pages[focus]);
+ else if(page==SYSTEM) open_target(MONITOR);
 }
 static void confirm(void) {
  int action=modal;modal=NONE;
@@ -510,8 +523,8 @@ static void step(int delta) {
   if(selected>=filecount) selected=filecount-1;
   if(selected<offset) offset=selected;
   if(selected>=offset+10) offset=selected-9;
- } else if(page==HOME||page==POWER) {
-  int count=page==HOME?6:2;
+ } else if(page==HOME||page==RECOVERY||page==POWER) {
+  int count=page==HOME?4:page==RECOVERY?6:2;
   focus=(focus+delta+count)%count;
  } else if(page==STORAGE) {
   storage_offset+=delta;
@@ -524,16 +537,19 @@ static void click(void) {
   else if(my>=255&&my<303&&mx>=455&&mx<675) back();
   return;
  }
+ if(page>=MONITOR) {tool_click(page);return;}
  if(page==TERMINAL) {
   term_button(1);
   return;
  }
- if(page==HOME) {
-  int row=my>=151?(my-151)/93:-1;
-  if(row>=0&&row<3 && (my-151)%93<78 && mx>=40&&mx<900) {
-   int i=row*2+(mx>=490);
-   if(i<6 && (mx<450||mx>=490)) {focus=i;activate();}
+ if(page==HOME||page==RECOVERY) {
+  int row=my>=151?(my-151)/94:-1;
+  if(row>=0&&row<(page==HOME?2:3)&&(my-151)%94<78) {
+   if(mx>=40&&mx<450) {focus=row*2;activate();}
+   else if(mx>=490&&mx<900) {focus=row*2+1;activate();}
   }
+ } else if(page==SYSTEM&&my>=410&&my<470&&mx>=40&&mx<400) {
+  activate();
  } else if(page==POWER && my>=160&&my<238 && mx>=40&&mx<900) {
   focus=mx>=490;activate();
  } else if(page==FILES) {
@@ -546,15 +562,15 @@ static void click(void) {
     else selected=i;
    }
   }
- } else if(page==RECOVERY&&my>=240&&my<300&&mx>=40&&mx<400) activate();
+ }
 }
 static void key(unsigned code) {
  if(code==KEY_F2) {ui_ja=!ui_ja;return;}
  if(code==KEY_ESC) {back();return;}
  if(code==KEY_ENTER||code==KEY_KPENTER) {if(modal) confirm();else activate();return;}
  if(code==KEY_TAB) {step(1);return;}
- if(code==KEY_UP) step(page==HOME?-2:-1);
- if(code==KEY_DOWN) step(page==HOME?2:1);
+ if(code==KEY_UP) step(page==HOME||page==RECOVERY?-2:-1);
+ if(code==KEY_DOWN) step(page==HOME||page==RECOVERY?2:1);
  if(code==KEY_LEFT) step(-1);
  if(code==KEY_RIGHT) step(1);
  if(page==FILES && !modal) {
@@ -583,9 +599,9 @@ static void discover(void) {
  globfree(&g);
 }
 static int hovered(void) {
- if(page==HOME) {
-  for(int i=0;i<6;i++) {
-   int x=(i%2)?490:40,y=151+(i/2)*93;
+ if(page==HOME||page==RECOVERY) {
+  for(int i=0;i<(page==HOME?4:6);i++) {
+   int x=40+(i%2)*450,y=151+(i/2)*94;
    if(mx>=x&&mx<x+410&&my>=y&&my<y+78) return i;
   }
  } else if(page==POWER && my>=160&&my<238) {
@@ -633,16 +649,23 @@ int main(int argc,char **argv) {
  discover();
  render();
  while(page>=0) {
+  int tool_dirty=rp_tick();
   struct pollfd p[RP_MAX_INPUT+1];
   for(int i=0;i<nfds;i++) {p[i].fd=fds[i];p[i].events=POLLIN;p[i].revents=0;}
   p[RP_MAX_INPUT].fd=termfd;p[RP_MAX_INPUT].events=POLLIN;p[RP_MAX_INPUT].revents=0;
   /* Keep the PTY at the end of the active poll array. */
   p[nfds]=p[RP_MAX_INPUT];
   int pty_index=nfds, polled_pty=termfd;
-  int r=poll(p,nfds+1,2000),dirty=0;
+  int r=poll(p,nfds+1,100),dirty=tool_dirty;
   int oldx=mx,oldy=my,oldhover=wm_hover();
   if(r<0) {if(errno==EINTR) continue;break;}
-  if(!r) {discover();continue;}
+  if(!r) {
+   static uint64_t last_discover;
+   uint64_t now=rp_now_ms();
+   if(now-last_discover>=2000) {discover();last_discover=now;}
+   if(dirty) render();
+   continue;
+  }
   for(int i=nfds-1;i>=0;i--) {
    if(p[i].revents&(POLLERR|POLLHUP|POLLNVAL)) {
     close(fds[i]);fds[i]=fds[--nfds];continue;
@@ -661,6 +684,10 @@ int main(int argc,char **argv) {
       if(ev[j].value==1&&ev[j].code==KEY_ENTER) page=-1;
       if(ev[j].value==1&&ev[j].code==KEY_ESC) exit_pending=0;
       dirty=1;
+     } else if(ev[j].type==EV_KEY && ev[j].code==KEY_F2 && ev[j].value==1) {
+      ui_ja=!ui_ja;dirty=1;
+     } else if(ev[j].type==EV_KEY && active_win>=MONITOR && ev[j].code<BTN_MISC) {
+      tool_key(active_win,ev[j].code,ev[j].value);dirty=1;
      } else if(ev[j].type==EV_KEY && active_win==TERMINAL && ev[j].code<BTN_MISC) {
       if(ev[j].value==1||ev[j].value==2) dirty=1;
       if(ev[j].code==KEY_ESC&&ev[j].value==1&&term_ctrl&&term_shift) {
@@ -691,6 +718,7 @@ int main(int argc,char **argv) {
  }
  clear_files();
  term_stop();
+ tool_shutdown();
  for(int i=0;i<nfds;i++) close(fds[i]);
  munmap(fb,fbsize);close(fbfd);
  return 0;

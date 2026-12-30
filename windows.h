@@ -1,16 +1,19 @@
 /* Desktop window manager. Application views use a 960x485 logical viewport. */
-enum { WIN_COUNT=7, VIEW_TOP=55, TITLE_H=26 };
+enum { WIN_COUNT=PAGE_COUNT, VIEW_TOP=55, TITLE_H=26 };
 struct window {int x,y,w,h,open,focus;};
 static struct window wins[WIN_COUNT]={
  {70,55,800,432,1,0},{95,65,800,432,0,0},{110,70,780,420,0,0},
  {125,75,760,410,0,0},{100,65,800,432,0,0},{160,90,640,350,0,0},
- {30,48,900,450,0,0}
+ {30,48,900,450,0,0},
+ {75,50,820,445,0,0},{85,55,810,440,0,0},{90,60,805,435,0,0},
+ {100,65,795,430,0,0},{65,45,840,455,0,0},{80,55,825,440,0,0}
 };
 static int order[WIN_COUNT]={HOME},nwin=1,active_win=HOME;
 static int wm_dragging,wm_dx,wm_dy,wm_x,wm_y,wm_w,wm_h;
 static int exit_pending;
 static int hovered(void);
-static const char *win_names[]={"Home","Files","Storage","System","Recovery","Power","Terminal"};
+static const char *win_names[]={"Home","Files","Storage","System","Recovery","Power","Terminal",
+ "System monitor","Log viewer","Network diagnostics","Partition manager","Text editor","File rescue"};
 static int wm_hit(int x,int y) {
  for(int i=nwin-1;i>=0;i--) {
   int id=order[i];struct window *w=&wins[id];
@@ -41,6 +44,7 @@ static void wm_open(int id) {
  if(!wins[id].open) {
   wins[id].open=1;wins[id].focus=0;
   order[nwin++]=id;
+  if(id>=MONITOR) tool_open(id);
  }
  wm_focus(id);
  if(id==TERMINAL) term_fit_window(wins[id].w,wins[id].h);
@@ -49,6 +53,8 @@ static void wm_close(void) {
  if(active_win<0) return;
  if(modal) {modal=0;return;}
  int id=active_win;
+ if(id>=MONITOR&&!tool_can_close(id)) return;
+ if(id>=MONITOR) tool_close(id);
  if(id==TERMINAL) term_stop();
  if(id==FILES) clear_files();
  wins[id].open=0;
@@ -99,7 +105,8 @@ static void render(void) {
   rect(w->x-1,w->y-1,w->w+2,w->h+2,0x46515e);
   rect(w->x,w->y,w->w,w->h,0x20262d);
   rect(w->x,w->y,w->w,TITLE_H,id==active_win?0x174b76:0x30363d);
-  label(w->x+10,w->y+4,win_names[id],2,white,24);
+  if(id>=MONITOR) tl(w->x+10,w->y+4,win_names[id],2,white,32);
+  else label(w->x+10,w->y+4,win_names[id],2,white,24);
   rect(w->x+w->w-27,w->y+3,23,20,0x60353a);
   label(w->x+w->w-22,w->y+4,"x",2,white,1);
   int vx,vy,cw,ch;wm_viewport(id,&vx,&vy,&cw,&ch);
@@ -184,6 +191,14 @@ static void wm_button(int pressed) {
 }
 static int wm_pointer_event(int code,int value) {
  if(wm_motion()) return 1;
+ if(code==REL_WHEEL&&active_win>=MONITOR) {
+  int x,y;
+  if(wm_local(active_win,mx,my,&x,&y)) {
+   if(active_win==EDITOR) rp_editor_scroll(-value);
+   else rp_select_move(active_win,value>0?-3:3);
+   return 1;
+  }
+ }
  if(active_win==TERMINAL) {
   int x,y;
   if(wm_local(TERMINAL,mx,my,&x,&y)) {
